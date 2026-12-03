@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Revisão IaC · Terraform · Ansible</title>
+<style>
+:root{--bg:#f6f6f3;--card:#fff;--tx:#1d1d1b;--mut:#6b6b66;--bd:#d9d9d2;--ok:#1f7a45;--okb:#e3f4ea;--no:#b3261e;--nob:#fbe7e5;--ac:#3b5bdb;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161615;--card:#222221;--tx:#ececE8;--mut:#9a9a94;--bd:#3a3a37;--ok:#5fd18a;--okb:#14301f;--no:#ff8a80;--nob:#3a1a18;--ac:#8fa5ff}}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:720px;margin:0 auto;padding:16px}
+.top{display:flex;justify-content:space-between;align-items:center;color:var(--mut);font-size:14px;gap:8px;flex-wrap:wrap}
+.bar{height:6px;background:var(--bd);border-radius:3px;margin:8px 0 16px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--ac);transition:width .2s}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:18px}
+.tag{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--ac);font-weight:600}
+h2{font-size:18px;line-height:1.45;margin:6px 0 14px;font-weight:500}
+.opt{display:block;width:100%;text-align:left;background:var(--card);color:var(--tx);border:1px solid var(--bd);border-radius:10px;padding:12px 14px;margin:8px 0;font:inherit;cursor:pointer}
+.opt:hover:not(:disabled){border-color:var(--ac)}
+.opt:disabled{cursor:default}
+.opt.ok{background:var(--okb);border-color:var(--ok);color:var(--tx)}
+.opt.no{background:var(--nob);border-color:var(--no)}
+.opt.ok::after{content:" ✓ correta";color:var(--ok);font-weight:600}
+.opt.no::after{content:" ✗";color:var(--no);font-weight:600}
+.nav{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+button.b{background:var(--ac);color:#fff;border:0;border-radius:8px;padding:10px 16px;font:inherit;cursor:pointer}
+button.g{background:transparent;color:var(--tx);border:1px solid var(--bd);border-radius:8px;padding:10px 16px;font:inherit;cursor:pointer}
+.big{font-size:44px;font-weight:700;margin:8px 0}
+</style></head>
+<body><main>
+<div class="top"><span id="pos"></span><span id="sc"></span></div>
+<div class="bar"><i id="pg"></i></div>
+<div id="app"></div>
+</main>
+<script>
+// [tema, enunciado, CORRETA, errada, errada, errada]
+const Q=[
+["Segurança — segredos","Uma task cria o usuário do banco com senha vinda da pipeline. Em saída detalhada, os argumentos podem vazar no log. Qual configuração reduz isso?","no_log: true","ignore_errors: true","run_once: true","changed_when: false"],
+["Pipeline — jobs","Jobs terraform e ansible, sem dependência declarada. O ansible começa antes da infra ficar pronta. Qual ajuste resolve?","Declarar needs: terraform no job ansible","Declarar runs-on igual nos dois jobs","Mover o job ansible para o fim do arquivo","Adicionar continue-on-error: true ao terraform"],
+["Terraform — backend remoto","Projeto com state local ganhou backend.tf apontando para Storage Account. Como levar o state existente sem recriar nada?","terraform init -migrate-state","terraform apply -replace","terraform destroy -auto-approve","terraform fmt -recursive"],
+["Terraform — state","Apagaram o terraform.tfstate do notebook; os recursos existem na Azure. O que tende a acontecer no próximo apply?","Tentará criar de novo (erros de já existente); é preciso recuperar o state ou importar os recursos","Nada muda, o state é só um log","Reconstrói o state sozinho pelos nomes encontrados","Destrói tudo que não estiver no novo state"],
+["Ansible — idempotência","command: /opt/setup/instalar.sh gera /opt/app/.instalado e roda a cada execução. Qual ajuste faz rodar só quando necessário?","Adicionar creates: /opt/app/.instalado ao command","Adicionar changed_when: false","Adicionar become: true","Trocar command por shell"],
+["Terraform — backend remoto","Runner hospedado, state local: na 2ª execução o plan propõe criar tudo de novo. Explicação mais provável?","Runner novo a cada execução, state local perdido; precisa de backend remoto","O provider apaga os recursos ao fim do runner","O .terraform.lock.hcl versionado faz esquecer recursos","O plan sempre propõe criar tudo na 2ª vez"],
+["Contêineres — rede","Banco em contêiner na VM 10.0.2.4; a API, em outra VM da mesma VNet, precisa acessá-lo. Publicar a porta só no endereço necessário:","10.0.2.4:27017:27017","127.0.0.1:27017:27017","0.0.0.0:27017:27017","Nenhuma publicação: VMs diferentes compartilham a bridge"],
+["Terraform — drift","Alguém mudou uma tag pelo portal; o código não mudou. O que o próximo plan (com refresh) faz?","Detecta a diferença e propõe voltar a tag ao valor do código","Propõe destruir e recriar todo o ambiente","Informa No changes","Altera o código-fonte automaticamente"],
+["IaC — conceitos","Por que descrever rede e VMs em Git, se no portal “é só clicar”? Benefício que o portal não oferece da mesma forma:","Mudança revisada antes de aplicar, com histórico de autor/data, e ambiente recriável pelo mesmo código","Servidores deixam de falhar (HA e backup automáticos)","Recursos não geram cobrança","Ninguém mais altera pelo portal"],
+["Operação — saúde","Contêineres em execução, mas a API não conecta ao banco. Qual verificação final é a mais adequada?","Requisitar /health que teste a conexão com o banco e falhar se a resposta não for a esperada","Verificar só a porta 22","Verificar só se o plan retorna No changes","Verificar só se o docker run terminou"],
+["Terraform — backend remoto","Erro Error acquiring the state lock; execução anterior cancelada há horas, ninguém rodando. Procedimento adequado:","terraform force-unlock com o ID da mensagem de erro","-lock=false em todas as execuções","Criar um segundo backend vazio a cada falha","Apagar o arquivo de state no backend"],
+["Azure — redes","Sub-rede 10.0.3.0/28, considerando os endereços reservados pela Azure. Quantos ficam disponíveis?","11","14","251","16"],
+["Azure — NSG","Só há uma regra Allow 27017 vinda da sub-rede da app, mas outra sub-rede da VNet acessou outra porta do banco. Por quê / como restringir?","A regra padrão AllowVnetInBound libera o tráfego interno; é preciso um Deny explícito para a VNet com prioridade (número) maior que as Allow necessárias","DenyAllInBound anula a origem; excluí-la","Trocar a origem para 0.0.0.0/0","NSG só filtra internet; criar IP público"],
+["Azure — NSG","Duas regras de entrada para a porta 22, mesma origem: Deny prioridade 200 e Allow prioridade 300. O que acontece com o SSH?","Bloqueado: a regra de menor número é avaliada primeiro e encerra a decisão","Permitido: Allow sempre vence Deny","Decidido pela ordem no arquivo Terraform","Permitido: maior número tem prioridade"],
+["Terraform — backend remoto","key = \"todo-${var.environment}.tfstate\" dentro do bloco backend fez o init falhar. Explicação e alternativa:","Backend não aceita variáveis; informar o valor no init com -backend-config","A variável só existe após o apply","Só aceita variáveis sensitive","Backend remoto permite um único state por assinatura"],
+["Ansible — inventory","Confirmar que o Ansible conecta em todos os hosts e executa módulos neles:","ansible all -i inventory/hosts.yml -m ping","ansible-galaxy install -r inventory/hosts.yml","ansible-inventory -i inventory/hosts.yml --graph","ansible-playbook --syntax-check playbook.yml"],
+["Terraform — leitura do plano","No plan, azurerm_managed_disk.dados (arquivos do banco) aparece só com “-”, mas a mudança era uma regra de firewall. Atitude correta:","Não aplicar e investigar por que o disco seria destruído","Aplicar: “-” é só desconectar o disco","Editar o state para remover o símbolo","Aplicar e recriar o disco pelo portal"],
+["Terraform — leitura do plano","Teste 1: mudar uma tag do resource group. Teste 2: mudar o location dele. Comportamento esperado:","Tag: atualização no lugar (~); location: substituição (-/+)","Ambas atualizações no lugar (~)","Nenhuma aparece no plan","Tag força substituição; location é in-place"],
+["Ansible — módulos","Garantir o Docker em execução agora e iniciado no boot:","ansible.builtin.service com name: docker, state: started e enabled: true","service com state: restarted apenas","shell com docker ps","apt com state: latest"],
+["Segurança — identidade","A pipeline cria/altera recursos, sem conceder acessos a outros. Opção mais adequada:","Service Principal próprio da pipeline com função Contributor no escopo necessário","Service Principal Owner com senha no YAML","Conta pessoal compartilhada","Conta pessoal Owner do aluno"],
+["Arquitetura — persistência","Registros devem sobreviver à recriação do contêiner e o armazenamento deve poder ser preservado se a VM for substituída:","Disco gerenciado separado, montado na VM e mapeado como volume no contêiner","VM maior para manter dados em memória","Diretório temporário da VM","Camada de escrita do próprio contêiner"],
+["Pipeline — parâmetros","Mesmo tamanho de VM, mas pacotes git e unzip e nova tag da imagem da app. Para onde vão os parâmetros (Terraform cuida da infra)?","Lista de pacotes e tag da imagem vão para o Ansible, que altera o conteúdo da máquina","Pacotes para o NSG, tag para o resource group","Destruir e recriar a VM","Para o backend do Terraform"],
+["Terraform — versões","Garantir que colegas e runner usem a mesma versão exata do azurerm:","Versionar o .terraform.lock.hcl","Versionar a pasta .terraform inteira","Apagar o lock antes de cada execução","Versionar o terraform.tfstate"],
+["Terraform — ciclo de vida","Evitar que um terraform destroy sem atenção apague a Storage Account do state:","lifecycle { prevent_destroy = true }","sensitive = true no recurso","Um output com o nome da conta","depends_on apontando para si mesmo"],
+["Terraform — versões","O que aceita version = \"~> 4.0\" no azurerm?","A partir da 4.0 e abaixo da 5.0 (ex.: 4.81, não 5.0)","Somente a 4.0.0","Qualquer ≥ 4.0, inclusive 5.0","Qualquer anterior à 4.0"],
+["Terraform — comandos","Vantagem de terraform plan -out tfplan seguido de terraform apply tfplan:","O apply executa exatamente as ações do plano gerado e revisado","Ignora falhas do provedor","O arquivo substitui o state","Dispensa credenciais no apply"],
+["Terraform — variáveis","TF_VAR_environment=homolog e terraform.tfvars com environment = \"dev\"; terraform plan sem -var. Qual valor?","dev: o terraform.tfvars tem precedência sobre TF_VAR_","homolog: variável de ambiente sempre vence","Erro por duas fontes","O default do variables.tf"],
+["Terraform — dependências","VNet com resource_group_name = \"rg-todo-dev\" em texto fixo; o provedor disse que o RG não existe. Correção:","Referenciar azurerm_resource_group.rg.name para criar a dependência","Renomear arquivo (ordem alfabética)","Mover o bloco do RG para o início","Rodar apply várias vezes"],
+["Terraform — variáveis","db_instance_type no terraform.tfvars, sem bloco variable, mas usado como var.db_instance_type. O que falta?","Declarar a variável com bloco variable; o tfvars só atribui valores","Nada: tfvars cria a variável","Declarar um output","Trocar por local."],
+["Segurança — acesso","VM web pública em HTTPS; SSH só de um endereço conhecido; autenticação por chave. Entrada mais adequada:","443 para o público e 22 somente para o endereço de administração","Todas as portas para o público","443 e 22 para qualquer origem","22 público e 443 só para o admin"],
+["Pipeline — execução","State com lock, mas execuções simultâneas do mesmo ambiente falham. Quer que a 2ª aguarde a 1ª. Qual recurso do Actions?","concurrency, com grupo por ambiente","matrix","continue-on-error no apply","timeout-minutes mínimo"],
+["IaC — conceitos","Um apply do Terraform falha no meio. Como ele lida com isso?","Recursos criados ficam no state; novo apply atua sobre o que falta ou difere","Descarta o state e cria cópias novas","Obriga apagar tudo pelo portal","Desfaz tudo (transação completa)"],
+["Terraform — variáveis","environment só pode ser dev, homolog ou prod; digitaram producao. Qual recurso recusa cedo com mensagem clara?","Bloco validation na variável, com condition e error_message","Bloco output","Bloco data","sensitive = true"],
+["Terraform — comandos","Verificação rápida de sintaxe e referências não declaradas, antes de consultar a nuvem (já com init):","terraform validate","terraform apply -auto-approve","terraform fmt","terraform output -json"],
+["Ansible — handlers","Reiniciar o Nginx só quando o arquivo de configuração (template) realmente mudar:","notify na task de template acionando um handler que reinicia o serviço","ignore_errors: true no template","loop no template","Task comum com state: restarted sempre"],
+["Ansible — inventory","Onde se define quais máquinas pertencem aos grupos app e db?","No inventory (hosts, grupos e variáveis de conexão)","Nos handlers","No módulo apt","No ansible.cfg"]
+];
+const sh=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+let order,i,score,done;
+const $=id=>document.getElementById(id);
+function start(shuffleQ){order=shuffleQ?sh(Q.map((_,k)=>k)):Q.map((_,k)=>k);i=0;score=0;show()}
+function show(){
+ if(i>=order.length)return end();
+ done=false;const q=Q[order[i]];
+ const opts=sh(q.slice(2).map((t,k)=>({t,ok:k===0})));
+ $('pos').textContent=`Questão ${i+1} / ${order.length}`;$('sc').textContent=`Acertos: ${score}`;
+ $('pg').style.width=(i/order.length*100)+'%';
+ const app=$('app');app.innerHTML='';
+ const c=document.createElement('div');c.className='card';
+ c.innerHTML=`<div class="tag"></div><h2></h2><div id="o"></div><div class="nav"></div>`;
+ c.querySelector('.tag').textContent=q[0];c.querySelector('h2').textContent=q[1];
+ const o=c.querySelector('#o');const btns=[];
+ opts.forEach(x=>{const b=document.createElement('button');b.className='opt';b.textContent=x.t;
+  b.onclick=()=>{if(done)return;done=true;if(x.ok)score++;
+   btns.forEach((bb,k)=>{bb.disabled=true;if(opts[k].ok)bb.classList.add('ok');else if(bb===b)bb.classList.add('no')});
+   $('sc').textContent=`Acertos: ${score}`;nx.style.display=''};
+  btns.push(b);o.appendChild(b)});
+ const nav=c.querySelector('.nav');
+ const pv=document.createElement('button');pv.className='g';pv.textContent='← Anterior';pv.disabled=i===0;pv.onclick=()=>{i--;show()};
+ const sk=document.createElement('button');sk.className='g';sk.textContent='Pular';sk.onclick=()=>{i++;show()};
+ const nx=document.createElement('button');nx.className='b';nx.textContent=i===order.length-1?'Finalizar':'Próxima →';nx.style.display='none';nx.onclick=()=>{i++;show()};
+ nav.append(pv,sk,nx);app.appendChild(c);window.scrollTo(0,0)}
+function end(){
+ $('pg').style.width='100%';$('pos').textContent='Fim';$('sc').textContent='';
+ $('app').innerHTML=`<div class="card"><div class="tag">Resultado</div><div class="big">${score} / ${order.length}</div><p>${Math.round(score/order.length*100)}% de acerto.</p><div class="nav"><button class="b" id="r1">Refazer</button><button class="g" id="r2">Refazer com questões embaralhadas</button></div></div>`;
+ $('r1').onclick=()=>start(false);$('r2').onclick=()=>start(true)}
+start(false);
+</script></body></html>
